@@ -106,6 +106,7 @@ async function openNote(noteId) {
   if (isDirty) await saveCurrentNote();
   const note = await api(`/notes/${noteId}`);
   currentNoteId = noteId;
+  hideTodos();
 
   document.getElementById('note-title-input').value = note.title === 'New Note' ? '' : note.title;
   document.getElementById('editor').innerHTML = note.content || '';
@@ -134,6 +135,7 @@ async function createNote(openPanel = true) {
   if (isDirty) await saveCurrentNote();
   const note = await api(`/folders/${currentFolderId}/notes`, 'POST');
   currentNoteId = note.id;
+  hideTodos();
 
   document.getElementById('note-title-input').value = '';
   document.getElementById('editor').innerHTML = '';
@@ -324,6 +326,100 @@ async function submitNewFolder() {
 function closeModal(event) {
   if (event && event.target !== document.getElementById('modal-backdrop')) return;
   document.getElementById('modal-backdrop').classList.remove('visible');
+}
+
+/* ═══════════════════════════════════════════════
+   TODOS
+   ═══════════════════════════════════════════════ */
+let todos = [];
+const PRIORITY_LABEL = { high: 'Hoch', medium: 'Mittel', low: 'Niedrig' };
+
+async function showTodos() {
+  await saveCurrentNote();
+  document.getElementById('app').classList.add('todos-open');
+  document.getElementById('note-title-display').textContent = 'Todos';
+  document.getElementById('folder-badge').textContent = '';
+  closeSidePanel();
+  await loadTodos();
+}
+
+function hideTodos() {
+  document.getElementById('app').classList.remove('todos-open');
+}
+
+async function loadTodos() {
+  todos = await api('/todos'); // server sorts
+  renderTodos();
+}
+
+function renderTodos() {
+  const list = document.getElementById('todo-list');
+  list.innerHTML = '';
+  if (todos.length === 0) {
+    list.innerHTML = '<div style="padding:20px 16px;color:var(--text-placeholder);font-size:13px;text-align:center">Noch keine Todos</div>';
+    return;
+  }
+  const today = new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local
+  todos.forEach(t => {
+    const overdue = t.due && !t.done && t.due < today;
+    const el = document.createElement('div');
+    el.className = 'todo-item' + (t.done ? ' done' : '');
+    el.innerHTML = `
+      <input type="checkbox" class="checkbox" ${t.done ? 'checked' : ''}>
+      <span class="todo-prio ${t.priority}" title="${PRIORITY_LABEL[t.priority]}"></span>
+      <span class="todo-text">${esc(t.text)}</span>
+      ${t.due ? `<span class="todo-due${overdue ? ' overdue' : ''}">${formatDue(t.due)}</span>` : ''}`;
+    const cb = el.querySelector('input');
+    cb.onclick = e => e.stopPropagation();
+    cb.onchange = () => toggleTodo(t.id, cb.checked);
+    el.onclick = () => openTodoModal(t.id);
+    list.appendChild(el);
+  });
+}
+
+async function toggleTodo(id, done) {
+  await api(`/todos/${id}`, 'PUT', { done });
+  await loadTodos();
+}
+
+function openTodoModal(id = null) {
+  const t = todos.find(x => x.id === id);
+  const opt = p => `<option value="${p}"${(t ? t.priority : 'medium') === p ? ' selected' : ''}>${PRIORITY_LABEL[p]}</option>`;
+  document.getElementById('modal-sheet').innerHTML = `
+    <div class="modal-title">${t ? 'Todo bearbeiten' : 'Neues Todo'}</div>
+    <input class="modal-input" id="todo-text" placeholder="Was ist zu tun?" type="text" autocomplete="off" value="${t ? esc(t.text).replace(/"/g, '&quot;') : ''}">
+    <select class="modal-input todo-field" id="todo-priority">${opt('high')}${opt('medium')}${opt('low')}</select>
+    <input class="modal-input todo-field" id="todo-due" type="date" value="${t && t.due ? t.due : ''}">
+    <div class="modal-btn-row">
+      ${t ? `<button class="modal-btn secondary" onclick="deleteTodo('${t.id}')">Löschen</button>` : ''}
+      <button class="modal-btn secondary" onclick="closeModal()">Abbrechen</button>
+      <button class="modal-btn primary" onclick="submitTodo(${t ? `'${t.id}'` : 'null'})">Speichern</button>
+    </div>`;
+  document.getElementById('modal-backdrop').classList.add('visible');
+  if (!t) setTimeout(() => document.getElementById('todo-text').focus(), 100);
+}
+
+async function submitTodo(id) {
+  const text = document.getElementById('todo-text').value.trim();
+  if (!text) return;
+  const body = {
+    text,
+    priority: document.getElementById('todo-priority').value,
+    due: document.getElementById('todo-due').value || null
+  };
+  await (id ? api(`/todos/${id}`, 'PUT', body) : api('/todos', 'POST', body));
+  closeModal();
+  await loadTodos();
+}
+
+async function deleteTodo(id) {
+  await api(`/todos/${id}`, 'DELETE');
+  closeModal();
+  await loadTodos();
+}
+
+function formatDue(due) {
+  return new Date(due + 'T00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
 }
 
 /* ═══════════════════════════════════════════════

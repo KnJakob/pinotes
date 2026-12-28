@@ -23,6 +23,40 @@ def test_parallel_creates_lose_nothing(tmp_path, monkeypatch):
     assert len(data["folders"]["quick-notes"]["notes"]) == count
 
 
+def test_todos_sorted_and_editable(tmp_path, monkeypatch):
+    monkeypatch.setattr(pinotes, "DATA_FILE", str(tmp_path / "data.json"))
+    c = pinotes.app.test_client()
+
+    def add(text, **kw):
+        return c.post("/api/todos", json={"text": text, **kw}).get_json()
+
+    add("undated high", priority="high")
+    add("later low", due="2030-01-02", priority="low")
+    add("soon low", due="2030-01-01", priority="low")
+    add("soon high", due="2030-01-01", priority="high")
+    first = add("done soon", due="2029-01-01")
+    c.put(f"/api/todos/{first['id']}", json={"done": True})
+
+    texts = [t["text"] for t in c.get("/api/todos").get_json()]
+    assert texts == ["soon high", "soon low", "later low", "undated high", "done soon"]
+
+    assert c.delete(f"/api/todos/{first['id']}").get_json() == {"ok": True}
+    assert c.put("/api/todos/nope", json={"done": True}).status_code == 404
+
+
+def test_todos_without_key_and_bad_input(tmp_path, monkeypatch):
+    path = tmp_path / "data.json"
+    path.write_text(json.dumps({"folders": {}, "notes": {}}))
+    monkeypatch.setattr(pinotes, "DATA_FILE", str(path))
+    c = pinotes.app.test_client()
+
+    assert c.get("/api/todos").get_json() == []
+    assert c.post("/api/todos", json={"text": "x", "due": "01.02.2030"}).status_code == 400
+    assert c.post("/api/todos", json={"text": "  "}).status_code == 400
+    assert c.post("/api/todos", json={"text": "x", "priority": "urgent"}).status_code == 400
+    assert c.post("/api/todos", json={"text": "x"}).get_json()["priority"] == "medium"
+
+
 def test_save_leaves_no_temp_file(tmp_path, monkeypatch):
     monkeypatch.setattr(pinotes, "DATA_FILE", str(tmp_path / "data.json"))
     pinotes.save_data({"folders": {}, "notes": {}})

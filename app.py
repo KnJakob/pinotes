@@ -220,6 +220,100 @@ def move_note(note_id):
     return jsonify({"ok": True})
 
 
+# Todos
+
+PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def sort_todos(todos):
+    # open first, then due date (undated last), then priority
+    return sorted(todos, key=lambda t: (
+        t["done"], t["due"] is None, t["due"] or "", PRIORITY_RANK[t["priority"]]
+    ))
+
+
+def valid_due(due):
+    if due is None:
+        return True
+    try:
+        datetime.strptime(due, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def todo_error(body, partial):
+    """Return an error response for a bad todo body, else None."""
+    if not isinstance(body, dict):
+        return jsonify({"error": "JSON object required"}), 400
+    if "text" in body or not partial:
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return jsonify({"error": "Text required"}), 400
+    if "priority" in body and body["priority"] not in PRIORITY_RANK:
+        return jsonify({"error": "Invalid priority"}), 400
+    if "due" in body and not valid_due(body["due"]):
+        return jsonify({"error": "Invalid due date, use YYYY-MM-DD"}), 400
+    if "done" in body and not isinstance(body["done"], bool):
+        return jsonify({"error": "done must be true or false"}), 400
+    return None
+
+
+@app.route("/api/todos", methods=["GET"])
+def get_todos():
+    data = load_data()
+    return jsonify(sort_todos(data.get("todos", [])))
+
+
+@app.route("/api/todos", methods=["POST"])
+@locked
+def create_todo():
+    body = request.get_json(silent=True)
+    if (err := todo_error(body, partial=False)):
+        return err
+    data = load_data()
+    todo = {
+        "id": str(uuid.uuid4()),
+        "text": body["text"].strip(),
+        "priority": body.get("priority", "medium"),
+        "due": body.get("due"),
+        "done": False,
+        "created": datetime.utcnow().isoformat()
+    }
+    data.setdefault("todos", []).append(todo)
+    save_data(data)
+    return jsonify(todo)
+
+
+@app.route("/api/todos/<todo_id>", methods=["PUT"])
+@locked
+def update_todo(todo_id):
+    body = request.get_json(silent=True)
+    if (err := todo_error(body, partial=True)):
+        return err
+    data = load_data()
+    todo = next((t for t in data.get("todos", []) if t["id"] == todo_id), None)
+    if not todo:
+        return jsonify({"error": "Not found"}), 404
+    for key in ("text", "priority", "due", "done"):
+        if key in body:
+            todo[key] = body[key].strip() if key == "text" else body[key]
+    save_data(data)
+    return jsonify(todo)
+
+
+@app.route("/api/todos/<todo_id>", methods=["DELETE"])
+@locked
+def delete_todo(todo_id):
+    data = load_data()
+    todos = data.get("todos", [])
+    if not any(t["id"] == todo_id for t in todos):
+        return jsonify({"error": "Not found"}), 404
+    data["todos"] = [t for t in todos if t["id"] != todo_id]
+    save_data(data)
+    return jsonify({"ok": True})
+
+
 if __name__ == "__main__":
     start_daily_backup_scheduler()
     # Bind to the Tailscale IP only (set PINOTES_HOST). Default: localhost.

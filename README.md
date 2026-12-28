@@ -52,6 +52,15 @@ Logs anschauen:
 sudo journalctl -u pinotes -f
 ```
 
+## 5a. Auf dem Mac testen
+
+```bash
+uv run python app.py
+```
+
+Die App läuft dann auf `http://127.0.0.1:5000`. Sie nutzt die `data.json` im Projektordner.
+Tests: `uv run --with pytest pytest`
+
 ## 6. Farben anpassen
 
 Öffne `templates/index.html` und ändere die Variablen ganz oben im `<style>`-Block:

@@ -54,6 +54,15 @@
     </div>
   </div>
 
+  <!-- ── TODOS ─────────────────────────────────── -->
+  <div id="todo-view">
+    <div id="todo-header">
+      <span>Todos</span>
+      <button id="new-todo-btn" onclick="openTodoModal()" title="Neues Todo">＋</button>
+    </div>
+    <div id="todo-list"></div>
+  </div>
+
   <!-- ── OVERLAY ───────────────────────────────── -->
   <div id="overlay"></div>
 
@@ -67,6 +76,11 @@
 
       <!-- Folder list view -->
       <div id="folders-view">
+        <div class="folder-item" onclick="showTodos()">
+          <span class="folder-icon">✅</span>
+          <div class="folder-info"><div class="folder-name">Todos</div></div>
+          <span class="folder-chevron">›</span>
+        </div>
         <div id="folder-list"></div>
         <div id="add-folder-row" onclick="openNewFolderModal()">
           <span>＋</span><span>Neuer Ordner</span>
