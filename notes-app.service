@@ -5,6 +5,8 @@ After=network.target tailscaled.service
 [Service]
 Type=simple
 WorkingDirectory=/home/jakob/pinotes
+# Holds PINOTES_TOKEN. The dash makes the file optional.
+EnvironmentFile=-/home/jakob/pinotes/.env
 # Read the Tailscale IP at start. If tailscale fails, the service exits and restarts.
 ExecStart=/bin/sh -c 'ip=$$(tailscale ip -4) && exec env PINOTES_HOST=$$ip /home/jakob/pinotes/.venv/bin/python app.py'
 Restart=on-failure

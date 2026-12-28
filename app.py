@@ -1,5 +1,6 @@
 from flask import Flask, jsonify, request, render_template
 import functools
+import hmac
 import json
 import os
 import threading
@@ -51,6 +52,22 @@ def locked(view):
         with _write_lock:
             return view(*args, **kwargs)
     return wrapper
+
+
+@app.before_request
+def guard_funnel():
+    # Tailscale sets this header on requests that come through Funnel (open internet).
+    # Those requests may only use the todo API, and only with the token.
+    if "Tailscale-Funnel-Request" not in request.headers:
+        return None
+    if request.path != "/api/todos" and not request.path.startswith("/api/todos/"):
+        return jsonify({"error": "Forbidden"}), 403
+    token = os.environ.get("PINOTES_TOKEN", "")
+    sent = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    # No token set means no access. Compare as bytes: str with non-ASCII chars raises.
+    if not token or not hmac.compare_digest(sent.encode(), token.encode()):
+        return jsonify({"error": "Unauthorized"}), 401
+    return None
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
