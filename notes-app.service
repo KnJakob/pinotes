@@ -1,11 +1,12 @@
 [Unit]
 Description=Notizen App – Flask-based notes app
-After=network.target
+After=network.target tailscaled.service
 
 [Service]
 Type=simple
 WorkingDirectory=/home/jakob/pinotes
-ExecStart=/home/jakob/pinotes/.venv/bin/python app.py
+# Read the Tailscale IP at start. If tailscale fails, the service exits and restarts.
+ExecStart=/bin/sh -c 'ip=$$(tailscale ip -4) && exec env PINOTES_HOST=$$ip /home/jakob/pinotes/.venv/bin/python app.py'
 Restart=on-failure
 RestartSec=5
 

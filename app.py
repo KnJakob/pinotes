@@ -197,4 +197,5 @@ def move_note(note_id):
 
 if __name__ == "__main__":
     start_daily_backup_scheduler()
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    # Bind to the Tailscale IP only (set PINOTES_HOST). Default: localhost.
+    app.run(host=os.environ.get("PINOTES_HOST") or "127.0.0.1", port=5000, debug=False)

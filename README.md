@@ -24,7 +24,7 @@ uv sync
 
 ```bash
 cd ~/pinotes
-uv run python app.py
+PINOTES_HOST=$(tailscale ip -4) uv run python app.py
 ```
 
 Aufruf im Browser (Handy im selben Tailscale-Netz):
@@ -32,10 +32,12 @@ Aufruf im Browser (Handy im selben Tailscale-Netz):
 http://<PI-TAILSCALE-IP>:5000
 ```
 
+Die App lauscht nur auf der Adresse in `PINOTES_HOST`. Ohne diese Variable lauscht sie nur auf `127.0.0.1`.
+
 ## 5. Als Systemdienst einrichten (Autostart)
 
 ```bash
-sudo cp pinotes.service /etc/systemd/system/
+sudo cp notes-app.service /etc/systemd/system/pinotes.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now pinotes
 ```
@@ -79,3 +81,11 @@ document.getElementById('fmt-u').classList.toggle('active', document.queryComman
 
 Alle Notizen werden in `data.json` im selben Ordner gespeichert.
 Ein manuelles Backup: `cp data.json data.backup.json`
+
+## Hinweis: Tailscale-IP
+
+Der Systemdienst liest die Tailscale-IP bei jedem Start mit `tailscale ip -4`.
+Du musst keine IP eintragen.
+Die App ist nur über das Tailscale-Netz erreichbar.
+Wenn `tailscale ip -4` fehlschlägt, startet der Dienst nach 5 Sekunden neu.
+Prüfe dann mit `sudo journalctl -u pinotes -f`, ob `tailscaled` läuft.
