@@ -170,7 +170,18 @@ async function saveCurrentNote() {
   });
   const title = document.getElementById('note-title-input').value.trim() || 'Ohne Titel';
   const content = document.getElementById('editor').innerHTML;
-  const note = await api(`/notes/${currentNoteId}`, 'PUT', { title, content });
+  let note;
+  try {
+    note = await api(`/notes/${currentNoteId}`, 'PUT', { title, content });
+    if (note.error) throw new Error(note.error);
+  } catch (e) {
+    // keep the text marked as unsaved and try again later
+    isDirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveCurrentNote, 5000);
+    showSaveIndicator(false);
+    return;
+  }
   updateToolbarTitle(note.title, note.folder_id);
   updateDateLine(note.updated);
   showSaveIndicator();
@@ -182,8 +193,9 @@ async function saveCurrentNote() {
   }
 }
 
-function showSaveIndicator() {
+function showSaveIndicator(ok = true) {
   const el = document.getElementById('save-indicator');
+  el.textContent = ok ? '✓ Gespeichert' : '⚠ Nicht gespeichert';
   el.classList.add('visible');
   setTimeout(() => el.classList.remove('visible'), 2000);
 }
