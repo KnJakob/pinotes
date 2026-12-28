@@ -1,6 +1,8 @@
 from flask import Flask, jsonify, request, render_template
+import functools
 import json
 import os
+import threading
 import uuid
 from datetime import datetime
 from backup_daemon import start_daily_backup_scheduler
@@ -30,8 +32,25 @@ def load_data():
 
 
 def save_data(data):
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
+    # Write to a temp file, then swap it in. A crash never leaves a half-written file.
+    tmp = DATA_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, DATA_FILE)
+
+
+_write_lock = threading.Lock()
+
+
+def locked(view):
+    """Run a load-modify-save handler one request at a time."""
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+        with _write_lock:
+            return view(*args, **kwargs)
+    return wrapper
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -58,6 +77,7 @@ def get_folders():
 
 
 @app.route("/api/folders", methods=["POST"])
+@locked
 def create_folder():
     data = load_data()
     body = request.get_json()
@@ -75,6 +95,7 @@ def create_folder():
 
 
 @app.route("/api/folders/<folder_id>", methods=["DELETE"])
+@locked
 def delete_folder(folder_id):
     data = load_data()
     if folder_id == "quick-notes":
@@ -121,6 +142,7 @@ def get_note(note_id):
 
 
 @app.route("/api/folders/<folder_id>/notes", methods=["POST"])
+@locked
 def create_note(folder_id):
     data = load_data()
     if folder_id not in data["folders"]:
@@ -140,6 +162,7 @@ def create_note(folder_id):
 
 
 @app.route("/api/notes/<note_id>", methods=["PUT"])
+@locked
 def update_note(note_id):
     data = load_data()
     if note_id not in data["notes"]:
@@ -161,6 +184,7 @@ def update_note(note_id):
 
 
 @app.route("/api/notes/<note_id>", methods=["DELETE"])
+@locked
 def delete_note(note_id):
     data = load_data()
     if note_id not in data["notes"]:
@@ -176,6 +200,7 @@ def delete_note(note_id):
 
 
 @app.route("/api/notes/<note_id>/move", methods=["POST"])
+@locked
 def move_note(note_id):
     data = load_data()
     if note_id not in data["notes"]:
