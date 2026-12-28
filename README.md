@@ -65,10 +65,12 @@ Tests: `uv run --with pytest pytest`
 
 Ein Gerät ohne Tailscale darf nur die Todo-API nutzen. Es braucht dafür ein Token.
 
-Anfragen über Funnel erkennt die App am Header `Tailscale-Funnel-Request`.
-Solche Anfragen sind nur für `/api/todos` erlaubt. Alle anderen Pfade geben 403 zurück.
-Ohne gültiges Token geben sie 401 zurück. Ohne gesetztes `PINOTES_TOKEN` bekommt Funnel nie Zugriff.
-Anfragen aus dem Tailnet (ohne diesen Header) brauchen kein Token.
+Die App startet dafür eine zweite, kleine App auf `127.0.0.1:5001`.
+Sie hat nur die Routen unter `/api/todos`. Jede Anfrage braucht das Token (`Authorization: Bearer <TOKEN>`).
+Ohne Token geben die Routen 401 zurück. Jeder andere Pfad gibt 404 zurück.
+Die Notizen und die Web-UI laufen nur auf der Haupt-App (Port 5000, Tailscale-IP).
+Funnel zeigt nie auf die Haupt-App.
+Ist `PINOTES_TOKEN` nicht gesetzt, startet die zweite App nicht.
 
 Token auf dem Pi anlegen:
 ```bash
@@ -80,9 +82,16 @@ sudo systemctl daemon-reload
 sudo systemctl restart pinotes
 ```
 
-Funnel einschalten (nur der Pfad `/api/todos`):
+Lokal auf dem Pi prüfen:
 ```bash
-sudo tailscale funnel --bg --set-path=/api/todos http://$(tailscale ip -4):5000/api/todos
+curl -i http://127.0.0.1:5001/api/todos                                    # 401
+curl -i -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:5001/api/todos  # 200
+curl -i -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:5001/api/folders # 404
+```
+
+Funnel einschalten:
+```bash
+sudo tailscale funnel --bg http://127.0.0.1:5001
 tailscale funnel status
 ```
 
@@ -96,12 +105,12 @@ curl -X PUT -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/jso
      -d '{"done":true}' https://<PI-NAME>.<TAILNET>.ts.net/api/todos/<ID>
 ```
 
-Funnel auf dem Mac simulieren (ohne Tailscale):
+Funnel ausschalten: `sudo tailscale funnel reset`
+
+Auf dem Mac testen (ohne Tailscale):
 ```bash
 PINOTES_TOKEN=test uv run python app.py
-curl -i -H "Tailscale-Funnel-Request: ?1" http://127.0.0.1:5000/api/todos                      # 401
-curl -i -H "Tailscale-Funnel-Request: ?1" -H "Authorization: Bearer test" http://127.0.0.1:5000/api/todos  # 200
-curl -i -H "Tailscale-Funnel-Request: ?1" -H "Authorization: Bearer test" http://127.0.0.1:5000/api/folders # 403
+curl -i -H "Authorization: Bearer test" http://127.0.0.1:5001/api/todos
 ```
 
 ## 6. Farben anpassen

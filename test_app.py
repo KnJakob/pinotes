@@ -57,35 +57,33 @@ def test_todos_without_key_and_bad_input(tmp_path, monkeypatch):
     assert c.post("/api/todos", json={"text": "x"}).get_json()["priority"] == "medium"
 
 
-def test_funnel_requests_need_token_and_only_reach_todos(tmp_path, monkeypatch):
+def test_todo_app_needs_token_and_has_only_todos(tmp_path, monkeypatch):
     monkeypatch.setattr(pinotes, "DATA_FILE", str(tmp_path / "data.json"))
-    c = pinotes.app.test_client()
-    funnel = {"Tailscale-Funnel-Request": "?1"}
-    ok = {**funnel, "Authorization": "Bearer s3cret"}
+    c = pinotes.todo_app.test_client()
+    ok = {"Authorization": "Bearer s3cret"}
 
-    # no token configured: funnel gets nothing
+    # no token configured: nothing works
     monkeypatch.delenv("PINOTES_TOKEN", raising=False)
     assert c.get("/api/todos", headers=ok).status_code == 401
 
     monkeypatch.setenv("PINOTES_TOKEN", "s3cret")
-    assert c.get("/api/todos", headers=funnel).status_code == 401
-    assert c.get("/api/todos", headers={**funnel, "Authorization": "Bearer nope"}).status_code == 401
-    assert c.get("/api/todos", headers={**funnel, "Authorization": "Bearer äöü"}).status_code == 401
+    assert c.get("/api/todos").status_code == 401
+    assert c.get("/api/todos", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert c.get("/api/todos", headers={"Authorization": "Bearer äöü"}).status_code == 401
     assert c.get("/api/todos", headers=ok).status_code == 200
     created = c.post("/api/todos", json={"text": "x"}, headers=ok).get_json()
     assert c.put(f"/api/todos/{created['id']}", json={"done": True}, headers=ok).status_code == 200
+    assert c.delete(f"/api/todos/{created['id']}", headers=ok).status_code == 200
 
-    # everything else is closed to funnel, even with the token
-    for path in ("/", "/api/folders", "/api/notes/abc", "/static/script.js", "/api/todosX"):
-        assert c.get(path, headers=ok).status_code == 403
+    # no other route exists on this app, even with the token
+    for path in ("/", "/api/folders", "/api/notes/abc", "/static/script.js",
+                 "/api/todos/../folders", "//api/folders"):
+        assert c.get(path, headers=ok).status_code == 404
 
-    # path tricks must not reach other routes
-    for path in ("/api/todos/../folders", "/api/todos/%2e%2e/folders", "//api/folders"):
-        assert c.get(path, headers=ok).status_code in (403, 404)
-
-    # tailnet requests (no funnel header) stay open
-    assert c.get("/api/folders").status_code == 200
-    assert c.get("/api/todos").status_code == 200
+    # the main app (tailnet) needs no token and shares the data
+    main = pinotes.app.test_client()
+    assert main.get("/api/todos").status_code == 200
+    assert main.get("/api/folders").status_code == 200
 
 
 def test_save_leaves_no_temp_file(tmp_path, monkeypatch):

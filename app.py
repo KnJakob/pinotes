@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, request, render_template
+from flask import Blueprint, Flask, jsonify, request, render_template
 import functools
 import hmac
 import json
@@ -52,22 +52,6 @@ def locked(view):
         with _write_lock:
             return view(*args, **kwargs)
     return wrapper
-
-
-@app.before_request
-def guard_funnel():
-    # Tailscale sets this header on requests that come through Funnel (open internet).
-    # Those requests may only use the todo API, and only with the token.
-    if "Tailscale-Funnel-Request" not in request.headers:
-        return None
-    if request.path != "/api/todos" and not request.path.startswith("/api/todos/"):
-        return jsonify({"error": "Forbidden"}), 403
-    token = os.environ.get("PINOTES_TOKEN", "")
-    sent = request.headers.get("Authorization", "").removeprefix("Bearer ")
-    # No token set means no access. Compare as bytes: str with non-ASCII chars raises.
-    if not token or not hmac.compare_digest(sent.encode(), token.encode()):
-        return jsonify({"error": "Unauthorized"}), 401
-    return None
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -238,6 +222,9 @@ def move_note(note_id):
 
 
 # Todos
+# One blueprint, two apps: the main app (tailnet) and todo_app (Funnel, token).
+
+todos_bp = Blueprint("todos", __name__)
 
 PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
 
@@ -276,13 +263,13 @@ def todo_error(body, partial):
     return None
 
 
-@app.route("/api/todos", methods=["GET"])
+@todos_bp.route("/api/todos", methods=["GET"])
 def get_todos():
     data = load_data()
     return jsonify(sort_todos(data.get("todos", [])))
 
 
-@app.route("/api/todos", methods=["POST"])
+@todos_bp.route("/api/todos", methods=["POST"])
 @locked
 def create_todo():
     body = request.get_json(silent=True)
@@ -302,7 +289,7 @@ def create_todo():
     return jsonify(todo)
 
 
-@app.route("/api/todos/<todo_id>", methods=["PUT"])
+@todos_bp.route("/api/todos/<todo_id>", methods=["PUT"])
 @locked
 def update_todo(todo_id):
     body = request.get_json(silent=True)
@@ -319,7 +306,7 @@ def update_todo(todo_id):
     return jsonify(todo)
 
 
-@app.route("/api/todos/<todo_id>", methods=["DELETE"])
+@todos_bp.route("/api/todos/<todo_id>", methods=["DELETE"])
 @locked
 def delete_todo(todo_id):
     data = load_data()
@@ -331,7 +318,33 @@ def delete_todo(todo_id):
     return jsonify({"ok": True})
 
 
+app.register_blueprint(todos_bp)
+
+# Second app for Tailscale Funnel. It has only the todo routes and always needs the token.
+# It listens on localhost only. Funnel points to it. The main app is never exposed.
+todo_app = Flask("pinotes-todos", static_folder=None)  # no default /static route
+todo_app.register_blueprint(todos_bp)
+TODO_PORT = 5001
+
+
+@todo_app.before_request
+def require_token():
+    token = os.environ.get("PINOTES_TOKEN", "")
+    sent = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    # Compare as bytes: a str with non-ASCII chars raises.
+    if not token or not hmac.compare_digest(sent.encode(), token.encode()):
+        return jsonify({"error": "Unauthorized"}), 401
+    return None
+
+
 if __name__ == "__main__":
     start_daily_backup_scheduler()
+    if os.environ.get("PINOTES_TOKEN"):
+        threading.Thread(
+            target=lambda: todo_app.run(host="127.0.0.1", port=TODO_PORT, debug=False),
+            daemon=True,
+        ).start()
+    else:
+        print("PINOTES_TOKEN not set: todo API for Funnel is off.")
     # Bind to the Tailscale IP only (set PINOTES_HOST). Default: localhost.
     app.run(host=os.environ.get("PINOTES_HOST") or "127.0.0.1", port=5000, debug=False)
