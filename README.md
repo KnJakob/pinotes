@@ -1,40 +1,46 @@
-# pinotes – Notizen App
+# pinotes
 
-## 1. Voraussetzungen
+A small notes and todo app for your phone. It runs on your own Raspberry Pi.
 
-- [uv](https://docs.astral.sh/uv/) installieren: `curl -LsSf https://astral.sh/uv/install.sh | sh`
-- Python 3.13+
+<p>
+  <img src="docs/img/folders.png" width="250" alt="Folder list">
+  <img src="docs/img/note.png" width="250" alt="Note editor">
+  <img src="docs/img/todos.png" width="250" alt="Todo list">
+</p>
 
-## 2. Dateien kopieren
+## Why this app?
+
+Most note apps use a cloud, an account and an AI. This app does not.
+
+- **No AI, no cloud, no account.** You write notes. That is all.
+- **Your data stays with you.** All notes are in one file, `data.json`, on your Pi.
+- **Private by default.** Only devices in your Tailscale network can open the app.
+- **Small.** One Flask file and plain JavaScript. There is no build step.
+
+## Install and run
+
+You need [uv](https://docs.astral.sh/uv/) and Python 3.13 or newer.
 
 ```bash
-scp -r pinotes/ pi@<PI-IP>:~/
-```
-
-Oder per Git / USB auf den Pi bringen.
-
-## 3. Abhängigkeiten installieren
-
-```bash
-cd ~/pinotes
 uv sync
+uv run python app.py
 ```
 
-## 4. App starten (Testlauf)
+Open `http://127.0.0.1:5000`.
 
-```bash
-cd ~/pinotes
-PINOTES_HOST=$(tailscale ip -4) uv run python app.py
-```
+Run the tests with `uv run --with pytest pytest`.
 
-Aufruf im Browser (Handy im selben Tailscale-Netz):
-```
-http://<PI-TAILSCALE-IP>:5000
-```
+## Specialties
 
-Die App lauscht nur auf der Adresse in `PINOTES_HOST`. Ohne diese Variable lauscht sie nur auf `127.0.0.1`.
+- Todos with priority and due date.
+- A daily backup of `data.json` to `data/`. The app keeps the last 14.
+- Folders with icons. Text formats: headings, bold, italic, lists.
+- Colors are variables at the top of `templates/index.html`. Change them to change the theme.
+- The interface text is in German.
 
-## 5. Als Systemdienst einrichten (Autostart)
+## Run it on a Raspberry Pi
+
+Copy the project to the Pi and run `uv sync` there. Then install the service:
 
 ```bash
 sudo cp notes-app.service /etc/systemd/system/pinotes.service
@@ -42,117 +48,27 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pinotes
 ```
 
-Status prüfen:
-```bash
-sudo systemctl status pinotes
-```
+The service starts at boot. It reads the Tailscale IP and listens only on that address.
+The app is then at `http://<PI-TAILSCALE-IP>:5000`.
 
-Logs anschauen:
-```bash
-sudo journalctl -u pinotes -f
-```
+Change `/home/jakob/pinotes` in `notes-app.service` if your path is different.
+To see the logs, run `sudo journalctl -u pinotes -f`.
 
-## 5a. Auf dem Mac testen
+## Todo API with Tailscale Funnel
 
-```bash
-uv run python app.py
-```
+A device without Tailscale can use the todo API. It cannot see your notes.
 
-Die App läuft auf `http://127.0.0.1:5000`. Tests: `uv run --with pytest pytest`
+1. Make a token on the Pi:
+   ```bash
+   echo "PINOTES_TOKEN=$(openssl rand -hex 32)" > .env && chmod 600 .env
+   ```
+2. Restart the service: `sudo systemctl restart pinotes`.
+   The app now also listens on `127.0.0.1:5001`.
+3. Start the Funnel. Point it only to port 5001, never to port 5000:
+   ```bash
+   sudo tailscale funnel --bg http://127.0.0.1:5001
+   ```
 
-## 5b. Todo-API über Tailscale Funnel
-
-Ein Gerät ohne Tailscale darf nur die Todo-API nutzen. Dafür gibt es zwei Teile:
-ein Token in der App und einen Funnel, der auf die Todo-API zeigt.
-
-Die App startet eine zweite, kleine App auf `127.0.0.1:5001`.
-Sie hat nur die Routen unter `/api/todos`. Jede Anfrage braucht das Token.
-Ohne Token kommt 401. Notizen und Web-UI sind von außen nicht erreichbar.
-Ohne `PINOTES_TOKEN` startet die zweite App nicht.
-
-**1. Token anlegen** (auf dem Pi)
-```bash
-cd ~/pinotes
-echo "PINOTES_TOKEN=$(openssl rand -hex 32)" > .env
-chmod 600 .env
-```
-Das Token ist ein Passwort. Gib es nicht weiter und committe `.env` nie.
-
-**2. Dienst neu laden**
-```bash
-sudo cp notes-app.service /etc/systemd/system/pinotes.service
-sudo systemctl daemon-reload
-sudo systemctl enable pinotes
-sudo systemctl restart pinotes
-```
-Belegt ein anderer Dienst schon Port 5000, startet `pinotes` nicht. Stoppe den anderen Dienst dann zuerst.
-
-**3. Lokal prüfen**
-```bash
-curl -i http://127.0.0.1:5001/api/todos                                   # 401
-curl -i -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:5001/api/todos # 200
-```
-
-**4. Funnel erstellen**
-```bash
-sudo tailscale funnel --bg http://127.0.0.1:5001
-tailscale funnel status
-```
-Der Funnel zeigt nur auf Port 5001. Nie auf Port 5000.
-Fragt Tailscale nach einer Freigabe, gib Funnel in der Tailscale-Admin-Konsole frei.
-Die Adresse steht in der Ausgabe: `https://<NAME>.<TAILNET>.ts.net`.
-
-**5. Von außen prüfen** (Gerät ohne Tailscale)
-```bash
-curl -H "Authorization: Bearer <TOKEN>" https://<NAME>.<TAILNET>.ts.net/api/todos
-```
-Ohne Token muss 401 kommen. Ein neuer Name ist erst nach einigen Minuten im DNS bekannt.
-
-**Todo anlegen und abhaken**
-```bash
-curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
-     -d '{"text":"Milch kaufen","priority":"high","due":"2026-12-31"}' <URL>/api/todos
-curl -X PUT  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
-     -d '{"done":true}' <URL>/api/todos/<ID>
-```
-`priority` ist `high`, `medium` oder `low`. `due` ist optional (`JJJJ-MM-TT`).
-
-**Funnel ausschalten:** `sudo tailscale funnel reset`
-
-## 6. Farben anpassen
-
-Öffne `templates/index.html` und ändere die Variablen ganz oben im `<style>`-Block:
-
-```css
-:root {
-  --bg-app:    #1c1c1e;   /* App-Hintergrund  */
-  --accent:    #ffd60a;   /* Akzentfarbe      */
-  /* ... */
-}
-```
-
-## 7. Neue Formatier-Buttons hinzufügen
-
-In `index.html` im Toolbar-Bereich einfach einen neuen Button ergänzen:
-
-```html
-<button class="fmt-btn" onclick="fmt('underline')" title="Unterstrichen"><u>U</u></button>
-```
-
-Und in `updateFmtButtons()` den State aktualisieren:
-```js
-document.getElementById('fmt-u').classList.toggle('active', document.queryCommandState('underline'));
-```
-
-## Daten
-
-Alle Notizen werden in `data.json` im selben Ordner gespeichert.
-Ein manuelles Backup: `cp data.json data.backup.json`
-
-## Hinweis: Tailscale-IP
-
-Der Systemdienst liest die Tailscale-IP bei jedem Start mit `tailscale ip -4`.
-Du musst keine IP eintragen.
-Die App ist nur über das Tailscale-Netz erreichbar.
-Wenn `tailscale ip -4` fehlschlägt, startet der Dienst nach 5 Sekunden neu.
-Prüfe dann mit `sudo journalctl -u pinotes -f`, ob `tailscaled` läuft.
+Every request needs the header `Authorization: Bearer <TOKEN>`.
+Without the token, the API gives 401. To stop the Funnel, run `sudo tailscale funnel reset`.
+All endpoints are in [docs/API.md](docs/API.md).
